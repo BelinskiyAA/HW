@@ -1,0 +1,50 @@
+@startuml
+title Сценарий 1: Аутентификация и доступ к своему профилю
+
+autoactivate on
+autonumber
+hide footbox
+
+actor "Client" as User
+participant "Frontend" as front
+participant "API Gateway" as AGW
+participant "Auth Service" as Auth
+participant "User Service" as UserService
+participant "User Storage" as UserDB
+participant "Profile service" as ProfileService
+participant "Profile Storage" as ProfileDB
+
+group Аутентификация
+User -> front: Вводит логин/пароль (нажимает "Войти")
+front -> AGW:POST /api/v1/auth/login (логин и пароль)
+AGW -> Auth:Валидация учетных данных
+Auth -> UserService:Запрос данных пользователя (по логину)
+UserService -> UserDB:SELECT id, hash, role FROM users WHERE login = ?
+UserDB --> UserService:Возвращает данные
+UserService --> Auth:Данные пользователя
+end
+
+group Успешная аутентификация
+    Auth -> Auth:Проверка пароля (сравниваем хэши)
+    deactivate Auth
+    Auth -> Auth:Генерация сессии (cookie/jwt/и т.д.)
+    deactivate Auth
+    Auth --> AGW:Сессия и данные пользователя
+    AGW --> front:200 OK (Установка id сессии)
+    front --> User:Отображение страницы "Успешный вход"
+end
+== Ключевой сценарий: Редактирование профиля пользователя ==
+User -> front:Переходит в раздел "Мой профиль"
+front -> AGW:GET /api/vi/profile/{id}
+AGW -> AGW:Проверка валидности сессии
+deactivate AGW
+AGW -> ProfileService:Запрос профиля
+ProfileService -> ProfileService:Сравнение user_id из сессии\n и из параметра
+deactivate ProfileService
+ProfileService -> ProfileDB:SELECT * FROM profile WHERE user_id = ?
+ProfileDB --> ProfileService:Профиль пользователя
+ProfileService --> AGW:Данные профиля
+AGW --> front:200 OK (Профиль пользователя)
+front --> User:Отображает профиль пользователя
+
+@enduml

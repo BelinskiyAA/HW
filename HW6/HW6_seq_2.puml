@@ -1,0 +1,32 @@
+@startuml
+
+title Сценарий 2: Просмотр чужого профиля
+autoactivate on
+autonumber
+hide footbox
+
+actor "Пользователь" as User
+participant "Frontend" as Frontend
+participant "API Gateway" as AGW
+participant "Profile service" as ProfileService
+participant "Profile Storage" as ProfileDB
+
+
+== Ключевой сценарий: Просмотр профиля другого пользователя ==
+group Просмотр чужого профиля
+    User -> Frontend:Пользователь с id = 23 пытается перейти\n в раздел "Мой профиль" для uid = 1
+    Frontend -> AGW:GET /api/v1/profile/1
+    AGW -> AGW :Проверка валидности сессии
+    autonumber stop
+    return
+    autonumber resume
+    AGW -> ProfileService:Запрос профиля
+    ProfileService -> ProfileService:Сравнение user_id из сессии\n и из параметра
+    autonumber stop
+    return
+    autonumber resume
+    ProfileService --> AGW:Access denied
+    AGW --> Frontend: 403 Forbidden 
+    Frontend --> User:Отображает сообщение об ошибке\n или редиректит в свой профиль
+end
+@enduml

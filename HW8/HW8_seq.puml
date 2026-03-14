@@ -1,0 +1,67 @@
+@startuml
+title Распределенные транзакции на примере сервиса "Заказы"
+
+autonumber
+hide footbox
+
+actor Клиент as Client
+participant "Микросервис\n Заказы\n(Оркестратор)" as Order
+participant "Микросервис\n Биллинг" as Billing
+participant "Микросервис\n Склад" as Warehouse
+participant "Микросервис\n Доставка" as Delivery
+
+Client -> Order: Создать заказ
+activate Order
+
+==Формирование заказа (Начало саги) ==
+Order -> Order:Создать заказ со статусом "Ожидание"
+
+Order -> Billing:Списать средства
+activate Billing
+Billing --> Order:<b>Success</b> (ID транзакции)
+deactivate Billing
+
+Order -> Warehouse:Резервирование товара
+activate Warehouse
+Warehouse --> Order:<b>Success</b> (товар зарезервирован)
+deactivate Warehouse
+
+Order -> Delivery:Назначение курьера (время)
+activate Delivery
+|||
+alt Успешное завершение заказа (Фиксация саги)
+|||
+Delivery --> Order:<b>Success</b> (курьер назначен)
+deactivate Delivery
+
+Order -> Order:Все шаги успешно завершены.\nЗаказ переводится в статус "Подтвержден"
+Order --> Client: Заказ создан
+|||
+else   Откат (Компенсация)
+|||
+autonumber 8
+note right of Order
+  На шагах 3, 5 или 7 может произойти отказ,
+  в этом случае запускается компенсация
+end note
+activate Delivery
+Delivery --> Order:<b>Error</b> Курьер не назначен
+deactivate Delivery
+group Запуск компенсации
+
+Order -> Warehouse:Компенсация: Отменить резерв товара
+activate Warehouse
+Warehouse --> Order:Подтверждение отмены
+deactivate Warehouse
+
+Order -> Billing:Компенсация: Возврат средства
+activate Billing
+Billing --> Order:Подтверждение возврата
+deactivate Billing
+
+Order -> Order:Обновить статус заказа на "Ошибка"
+end
+Order --> Client:Ошибка создания заказа
+deactivate Order
+end
+@enduml

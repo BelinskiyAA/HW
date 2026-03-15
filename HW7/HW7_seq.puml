@@ -1,0 +1,66 @@
+@startuml
+title Процесс регистрации и создания заказа
+
+autoactivate on
+
+actor Клиент as User
+participant "Клиентский\nсервис" as US
+participant "Сервис\nбиллинга" as BS
+participant "Сервис\nуведомлений" as NS
+participant "Почтовый\nпровайдер" as EP
+
+== Регистрация пользователя ==
+note over User, EP
+При создании пользователя, необходимо создавать аккаунт в сервисе биллинга.
+end note
+|||
+User -> US: POST /api/v1/user\n(login, email, firstname, lastname, adress)\nСоздать пользователя
+US -> BS: POST /api/v1/billing/account\n Создать аккаунт в биллинге
+BS --> US: 201 (Account created)
+US --> User: 201 (User created)
+
+|||
+== Операции с балансом ==
+note over User, EP
+В сервисе биллинга должна быть возможность положить деньги на аккаунт и снять деньги.
+end note
+|||
+User -> BS: POST /api/v1/billing/deposit (userId, amount)
+BS --> User: 200 (OK новый баланс)
+
+User -> BS: POST /api/v1/billing/withdraw (userId, amount)
+BS --> User: 200 OK или 402 Ошибка операции
+
+== Создание заказа ==
+note over User, EP
+Пользователь может создать заказ. У заказа есть параметр - цена заказа.
+Заказ происходит в 2 этапа:
+    сначала снимаем деньги с пользователя с помощью сервиса биллинга
+    отправляем пользователю сообщение на почту с результатами оформления заказа.
+Если биллинг подтвердил платеж, должно отправиться письмо счастья. Если нет, то письмо горя.
+end note
+|||
+User -> US: POST /api/v1/orders (userId, price)
+US -> BS: POST /api/v1/billing/withdraw (userId, price)
+
+alt Успешное списание
+    BS --> US: 200 OK paymentId
+
+    US -> NS: POST /api/v1/notification (userId, email, "Письмо счастья")
+    NS -> EP: Отправить "письмо счастья"
+    EP --> NS: 202 (Send)
+    NS --> US: 201 ID письма
+    US --> User: 201 Заказ создан orderId, status=Оплачен
+    
+else Недостаточно средств / ошибка биллинга
+    BS --> US: 4xx/5xx Ошибки
+    activate US
+    US -> NS: POST /api/v1/notification (userId, email, "Письмо горя")
+    NS -> EP: Отправить "письмо горя"
+    EP --> NS: 202 (Send)
+    NS --> US: 201 ID письма
+    US --> User: 201 Заказ создан orderId, status=Отказ
+end
+deactivate US
+
+@enduml

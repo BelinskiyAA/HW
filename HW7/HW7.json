@@ -1,0 +1,302 @@
+{
+  "system": "Order Management",
+  "actors": [
+    {
+      "id": "user",
+      "name": "Клиент"
+    }
+  ],
+  "services": [
+    {
+      "id": "user-service",
+      "name": "User Service"
+    },
+    {
+      "id": "billing-service",
+      "name": "Сервис биллинга"
+    },
+    {
+      "id": "notification-service",
+      "name": "Сервис уведомлений"
+    },
+    {
+      "id": "email-provider",
+      "name": "Почтовый сервис"
+    }
+  ],
+  "flows": [
+    {
+      "id": "user-registration",
+      "name": "Регистрация пользователя",
+      "steps": [
+        {
+          "from": "user",
+          "to": "user-service",
+          "action": "HTTP POST",
+          "endpoint": "/api/v1/user",
+          "payload": {
+            "email": "string",
+            "login": "string",
+            "firstname": "string",
+            "lastname": "string",
+            "adress": "string"
+          },
+          "description": "Создать пользователя"
+        },
+        {
+          "from": "user-service",
+          "to": "billing-service",
+          "action": "HTTP POST",
+          "endpoint": "/api/v1/billing/account",
+          "payload": {
+            "userId": "string"
+          },
+          "response": {
+            "status": 201,
+            "body": {
+              "billingAccountId": "string"
+            }
+          },
+          "description": "Создать аккаунт в биллинге"
+        },
+        {
+          "from": "billing-service",
+          "to": "user-service",
+          "action": "HTTP RESPONSE",
+          "description": "201 (Account created)"
+        },
+        {
+          "from": "user-service",
+          "to": "user",
+          "action": "HTTP RESPONSE",
+          "response": {
+            "status": 201,
+            "body": {
+              "userId": "string",
+              "billingAccountId": "string"
+            }
+          },
+          "description": "201 (User created)"
+        }
+      ]
+    },
+    {
+      "id": "balance-operations",
+      "name": "Операции с балансом",
+      "steps": [
+        {
+          "from": "user",
+          "to": "billing-service",
+          "action": "HTTP POST",
+          "endpoint": "/api/v1/billing/deposit",
+          "payload": {
+            "userId": "string",
+            "amount": "number"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "newBalance": "number"
+            }
+          },
+          "description": "Пополнить баланс"
+        },
+        {
+          "from": "user",
+          "to": "billing-service",
+          "action": "HTTP POST",
+          "endpoint": "/api/v1/billing/withdraw",
+          "payload": {
+            "userId": "string",
+            "amount": "number"
+          },
+          "responseVariants": [
+            {
+              "status": 200,
+              "body": {
+                "newBalance": "number",
+                "paymentId": "string"
+              },
+              "description": "Успешное списание"
+            },
+            {
+              "status": 402,
+              "body": {
+                "error": "string"
+              },
+              "description": "Ошибка операции / недостаточно средств"
+            }
+          ],
+          "description": "Списать средства"
+        }
+      ]
+    },
+    {
+      "id": "order-creation",
+      "name": "Создание заказа",
+      "steps": [
+        {
+          "from": "user",
+          "to": "user-service",
+          "action": "HTTP POST",
+          "endpoint": "/api/v1/order",
+          "payload": {
+            "userId": "string",
+            "price": "number"
+          },
+          "description": "Создать заказ"
+        },
+        {
+          "from": "user-service",
+          "to": "billing-service",
+          "action": "HTTP POST",
+          "endpoint": "/api/v1/billing/withdraw",
+          "payload": {
+            "userId": "string",
+            "amount": "number"
+          },
+          "description": "Попытка списания за заказ"
+        },
+        {
+          "branch": "success",
+          "steps": [
+            {
+              "from": "billing-service",
+              "to": "user-service",
+              "action": "HTTP RESPONSE",
+              "response": {
+                "status": 200,
+                "body": {
+                  "paymentId": "string"
+                }
+              },
+              "description": "Успешное списание"
+            },
+            {
+              "from": "user-service",
+              "to": "notification-service",
+              "action": "HTTP POST",
+              "endpoint": "/api/v1/notification",
+              "payload": {
+                "userId": "string",
+                "email": "string",
+                "template": "SUCCESS_EMAIL",
+                "subject": "Письмо счастья"
+              },
+              "description": "Создать уведомление об успешном заказе"
+            },
+            {
+              "from": "notification-service",
+              "to": "email-provider",
+              "action": "SEND EMAIL",
+              "payload": {
+                "to": "string",
+                "subject": "Письмо счастья",
+                "body": "string"
+              },
+              "response": {
+                "status": 202
+              },
+              "description": "Отправка письма счастья"
+            },
+            {
+              "from": "notification-service",
+              "to": "user-service",
+              "action": "HTTP RESPONSE",
+              "response": {
+                "status": 201,
+                "body": {
+                  "notificationId": "string"
+                }
+              },
+              "description": "Создано уведомление"
+            },
+            {
+              "from": "user-service",
+              "to": "user",
+              "action": "HTTP RESPONSE",
+              "response": {
+                "status": 201,
+                "body": {
+                  "orderId": "string",
+                  "status": "PAID"
+                }
+              },
+              "description": "Заказ создан и оплачен"
+            }
+          ]
+        },
+        {
+          "branch": "failure",
+          "condition": "billing-service.status != 200",
+          "steps": [
+            {
+              "from": "billing-service",
+              "to": "user-service",
+              "action": "HTTP RESPONSE",
+              "response": {
+                "status": "4xx/5xx",
+                "body": {
+                  "error": "string"
+                }
+              },
+              "description": "Ошибка списания"
+            },
+            {
+              "from": "user-service",
+              "to": "notification-service",
+              "action": "HTTP POST",
+              "endpoint": "/api/v1/notification",
+              "payload": {
+                "userId": "string",
+                "email": "string",
+                "template": "FAILURE_EMAIL",
+                "subject": "Письмо горя"
+              },
+              "description": "Создать уведомление о неуспешном заказе"
+            },
+            {
+              "from": "notification-service",
+              "to": "email-provider",
+              "action": "SEND EMAIL",
+              "payload": {
+                "to": "string",
+                "subject": "Письмо горя",
+                "body": "string"
+              },
+              "response": {
+                "status": 202
+              },
+              "description": "Отправка письма горя"
+            },
+            {
+              "from": "notification-service",
+              "to": "user-service",
+              "action": "HTTP RESPONSE",
+              "response": {
+                "status": 201,
+                "body": {
+                  "notificationId": "string"
+                }
+              },
+              "description": "Создано уведомление"
+            },
+            {
+              "from": "user-service",
+              "to": "user",
+              "action": "HTTP RESPONSE",
+              "response": {
+                "status": 201,
+                "body": {
+                  "orderId": "string",
+                  "status": "DECLINED"
+                }
+              },
+              "description": "Заказ создан, статус отказ"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
